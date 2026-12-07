@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>iPhone USB Ekran Görüntüleyici (Katman C)</title>
+  <title>iPhone 11 USB Ekran Görüntüleyici</title>
   <style>
     :root {
-      --bg: #0b1120;
+      --bg: #070b14;
       --panel: #111827;
       --border: #1f2937;
       --text: #e5e7eb;
       --muted: #9ca3af;
-      --accent: #38bdf8;
       --ok: #34d399;
       --warn: #f87171;
     }
@@ -19,27 +18,29 @@
     body {
       margin: 0;
       min-height: 100vh;
-      background: var(--bg);
+      background: radial-gradient(circle at top, #0f172a 0%, var(--bg) 70%);
       color: var(--text);
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 16px;
-      gap: 12px;
+      padding: 12px 16px;
+      gap: 10px;
+      overflow: hidden;
     }
     .toolbar {
       width: 100%;
-      max-width: 900px;
+      max-width: 1040px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 14px;
+      padding: 8px 12px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      z-index: 10;
     }
     .group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     input[type="text"] {
@@ -48,7 +49,7 @@
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 6px 10px;
-      width: 240px;
+      width: 210px;
       font-size: 13px;
     }
     button {
@@ -56,7 +57,7 @@
       color: var(--text);
       border: 1px solid #334155;
       border-radius: 6px;
-      padding: 6px 12px;
+      padding: 6px 11px;
       font-size: 13px;
       cursor: pointer;
     }
@@ -66,12 +67,17 @@
       color: #fff;
       font-weight: 600;
     }
+    button.active {
+      background: #0f766e;
+      border-color: #14b8a6;
+      color: #fff;
+    }
     button:hover { filter: brightness(1.1); }
     .stats {
       font-size: 12px;
       color: var(--muted);
       display: flex;
-      gap: 14px;
+      gap: 12px;
       align-items: center;
     }
     .dot {
@@ -83,24 +89,205 @@
       margin-right: 4px;
     }
     .dot.ok { background: var(--ok); }
+
     .stage {
       flex: 1;
       width: 100%;
-      max-width: 900px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #020617;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      overflow: hidden;
+      min-height: 0;
     }
-    canvas {
-      max-width: 100%;
-      max-height: calc(100vh - 130px);
-      border-radius: 8px;
+
+    /* iPhone 11 Mockup Çerçevesi */
+    .iphone-frame {
+      position: relative;
+      height: min(82vh, 780px);
+      aspect-ratio: var(--frame-ratio, 414 / 896);
+      background: #0b0b0e;
+      border-radius: 42px;
+      padding: 12px;
+      box-shadow:
+        0 0 0 2px #2c2f36,
+        0 0 0 4px #14161a,
+        0 24px 60px rgba(0, 0, 0, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: aspect-ratio 0.2s ease, width 0.2s ease, height 0.2s ease;
+    }
+
+    .iphone-frame::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      top: 110px;
+      width: 3px;
+      height: 44px;
+      background: #374151;
+      border-radius: 2px 0 0 2px;
+      box-shadow: 0 56px 0 #374151;
+    }
+    .iphone-frame::after {
+      content: "";
+      position: absolute;
+      right: -4px;
+      top: 135px;
+      width: 3px;
+      height: 64px;
+      background: #374151;
+      border-radius: 0 2px 2px 0;
+    }
+
+    .notch {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 42%;
+      height: 20px;
+      background: #0b0b0e;
+      border-bottom-left-radius: 13px;
+      border-bottom-right-radius: 13px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .speaker {
+      width: 36px;
+      height: 4px;
+      border-radius: 3px;
+      background: #1f2937;
+    }
+    .camera {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #172554;
+      border: 1px solid #1e293b;
+    }
+
+    .screen-wrap {
+      width: 100%;
+      height: 100%;
+      border-radius: 32px;
+      overflow: hidden;
       background: #000;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .home-bar {
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 34%;
+      height: 4px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.35);
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+      background: #000;
+    }
+
+    /* Yatay (Landscape) Mod */
+    .iphone-frame.landscape {
+      height: auto;
+      width: min(86vw, 840px);
+      max-height: 80vh;
+    }
+    .iphone-frame.landscape::before,
+    .iphone-frame.landscape::after {
+      display: none;
+    }
+    .iphone-frame.landscape .notch {
+      top: 50%;
+      left: 12px;
+      transform: translateY(-50%);
+      width: 20px;
+      height: 42%;
+      border-radius: 0;
+      border-top-right-radius: 13px;
+      border-bottom-right-radius: 13px;
+      flex-direction: column;
+    }
+    .iphone-frame.landscape .speaker {
+      width: 4px;
+      height: 36px;
+    }
+    .iphone-frame.landscape .home-bar {
+      width: 18%;
+      bottom: 6px;
+    }
+
+    /* Yüzen Widget (PiP) içindeyken pencereye tam otur */
+    body.pip-mode {
+      padding: 6px;
+      gap: 0;
+      background: transparent;
+    }
+    body.pip-mode .stage {
+      width: 100%;
+      height: 100vh;
+    }
+    body.pip-mode .iphone-frame {
+      height: calc(100vh - 12px);
+      width: auto;
+      max-width: calc(100vw - 12px);
+      box-shadow: 0 0 0 2px #2c2f36;
+    }
+    body.pip-mode .iphone-frame.landscape {
+      width: calc(100vw - 12px);
+      height: auto;
+      max-height: calc(100vh - 12px);
+    }
+
+    /* Tam Ekran Modu: Mockup tamamen gizlenir, görüntü tüm ekranı kaplar */
+    .stage:fullscreen {
+      background: #000;
+      width: 100vw;
+      height: 100vh;
+      padding: 0;
+    }
+    .stage:fullscreen .iphone-frame,
+    .stage:fullscreen .iphone-frame.landscape {
+      width: 100vw;
+      height: 100vh;
+      max-height: 100vh;
+      aspect-ratio: auto !important;
+      padding: 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: #000;
+    }
+    .stage:fullscreen .iphone-frame::before,
+    .stage:fullscreen .iphone-frame::after,
+    .stage:fullscreen .notch,
+    .stage:fullscreen .home-bar {
+      display: none;
+    }
+    .stage:fullscreen .screen-wrap {
+      border-radius: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .stage:fullscreen canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
   </style>
 </head>
@@ -109,7 +296,9 @@
     <div class="group">
       <input id="streamUrl" type="text" value="http://127.0.0.1:8080/stream" />
       <button id="toggleBtn" class="primary">Bağlan</button>
-      <button id="fullscreenBtn">Tam Ekran</button>
+      <button id="rotateBtn">↻ Yatay Çevir</button>
+      <button id="widgetBtn">🗗 Yüzen Widget</button>
+      <button id="fullscreenBtn">⛶ Tam Ekran</button>
     </div>
     <div class="stats">
       <span><span id="statusDot" class="dot"></span><span id="statusText">Bağlı değil</span></span>
@@ -120,12 +309,23 @@
   </div>
 
   <div class="stage" id="stage">
-    <canvas id="screen" width="270" height="585"></canvas>
+    <div class="iphone-frame" id="iphoneFrame">
+      <div class="notch">
+        <div class="speaker"></div>
+        <div class="camera"></div>
+      </div>
+      <div class="screen-wrap">
+        <canvas id="screen" width="414" height="896"></canvas>
+        <div class="home-bar"></div>
+      </div>
+    </div>
   </div>
 
   <script>
     const urlInput = document.getElementById("streamUrl");
     const toggleBtn = document.getElementById("toggleBtn");
+    const rotateBtn = document.getElementById("rotateBtn");
+    const widgetBtn = document.getElementById("widgetBtn");
     const fullscreenBtn = document.getElementById("fullscreenBtn");
     const statusDot = document.getElementById("statusDot");
     const statusText = document.getElementById("statusText");
@@ -133,6 +333,7 @@
     const resText = document.getElementById("resText");
     const rateText = document.getElementById("rateText");
     const stage = document.getElementById("stage");
+    const iphoneFrame = document.getElementById("iphoneFrame");
     const canvas = document.getElementById("screen");
     const ctx = canvas.getContext("2d", { alpha: false });
 
@@ -141,6 +342,9 @@
     let byteCount = 0;
     let decoding = false;
     let latestJpeg = null;
+    let isLandscape = false;
+    let pipWin = null;
+    let fallbackVideo = null;
 
     setInterval(() => {
       fpsText.textContent = `${frameCount} FPS`;
@@ -159,16 +363,33 @@
       if (decoding || !latestJpeg) return;
       decoding = true;
       const jpegBytes = latestJpeg;
-      latestJpeg = null; // Ara kareleri biriktirmeden en güncelini al (düşük gecikme)
+      latestJpeg = null;
       try {
         const blob = new Blob([jpegBytes], { type: "image/jpeg" });
         const bitmap = await createImageBitmap(blob);
-        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-          canvas.width = bitmap.width;
-          canvas.height = bitmap.height;
-          resText.textContent = `${bitmap.width}×${bitmap.height}`;
+
+        const shouldRotate = isLandscape && bitmap.height > bitmap.width;
+        const targetW = shouldRotate ? bitmap.height : bitmap.width;
+        const targetH = shouldRotate ? bitmap.width : bitmap.height;
+
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+          resText.textContent = `${targetW}×${targetH}`;
+          // Çerçeve oranını gelen gerçek görüntü oranına kilitle (siyah boşluk kalmaz)
+          iphoneFrame.style.setProperty("--frame-ratio", `${targetW} / ${targetH}`);
         }
-        ctx.drawImage(bitmap, 0, 0);
+
+        if (shouldRotate) {
+          ctx.save();
+          ctx.translate(targetW / 2, targetH / 2);
+          ctx.rotate(-Math.PI / 2);
+          ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2);
+          ctx.restore();
+        } else {
+          ctx.drawImage(bitmap, 0, 0);
+        }
+
         bitmap.close();
         frameCount++;
       } catch (_) {
@@ -234,7 +455,6 @@
             latestJpeg = buffer.slice(frameStart, frameEnd);
             drawLatest();
 
-            // Sonraki \r\n ayırıcısını da temizle
             let nextStart = frameEnd;
             if (buffer[nextStart] === 13 && buffer[nextStart + 1] === 10) nextStart += 2;
             buffer = buffer.slice(nextStart);
@@ -260,6 +480,62 @@
       }
     });
 
+    rotateBtn.addEventListener("click", () => {
+      isLandscape = !isLandscape;
+      iphoneFrame.classList.toggle("landscape", isLandscape);
+      rotateBtn.classList.toggle("active", isLandscape);
+      rotateBtn.textContent = isLandscape ? "↻ Dikey Çevir" : "↻ Yatay Çevir";
+    });
+
+    widgetBtn.addEventListener("click", async () => {
+      // 1. Seçenek: Document Picture-in-Picture (iPhone 11 mockup'ını her pencerenin üstünde yüzer tutar)
+      if ("documentPictureInPicture" in window) {
+        if (pipWin) {
+          pipWin.close();
+          return;
+        }
+        try {
+          const w = isLandscape ? 620 : 340;
+          const h = isLandscape ? 320 : 680;
+          pipWin = await window.documentPictureInPicture.requestWindow({ width: w, height: h });
+
+          for (const style of document.querySelectorAll("style")) {
+            pipWin.document.head.appendChild(style.cloneNode(true));
+          }
+          pipWin.document.body.classList.add("pip-mode");
+          pipWin.document.body.appendChild(stage);
+          widgetBtn.classList.add("active");
+
+          pipWin.addEventListener("pagehide", () => {
+            document.body.appendChild(stage);
+            pipWin = null;
+            widgetBtn.classList.remove("active");
+          });
+          return;
+        } catch (_) {
+          // Desteklenmezse standart video PiP'e düş
+        }
+      }
+
+      // 2. Seçenek: Standart Video Picture-in-Picture
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+          return;
+        }
+        if (!fallbackVideo) {
+          fallbackVideo = document.createElement("video");
+          fallbackVideo.muted = true;
+          fallbackVideo.playsInline = true;
+          fallbackVideo.srcObject = canvas.captureStream(30);
+        }
+        await fallbackVideo.play();
+        await fallbackVideo.requestPictureInPicture();
+      } catch (err) {
+        alert("Yüzen widget açılamadı: " + err.message);
+      }
+    });
+
     fullscreenBtn.addEventListener("click", () => {
       if (!document.fullscreenElement) {
         stage.requestFullscreen().catch(() => {});
@@ -268,7 +544,6 @@
       }
     });
 
-    // Sayfa açıldığında otomatik bağlanmayı dene
     startStream();
   </script>
 </body>

@@ -18,9 +18,9 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
     private var isCapturing = false
     private var activeClientCount = 0
 
-    // Hedef kare hızı: 30 FPS. Video akıcılığı için snapshotWidth 414px (net + düşük gecikme).
+    // Hedef kare hızı: 30 FPS. Native @2x Retina çözünürlük + yüksek JPEG kalitesi.
     private let minFrameInterval: CFTimeInterval = 1.0 / 30.0
-    private let jpegQuality: CGFloat = 0.65
+    private let jpegQuality: CGFloat = 0.78
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -31,9 +31,23 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
         setupServer()
         loadOfflineStarterPage()
         startCaptureLoop()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         displayLink?.invalidate()
         server.stop()
     }
@@ -168,7 +182,9 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
         isCapturing = true
 
         let snapConfig = WKSnapshotConfiguration()
-        snapConfig.snapshotWidth = 414
+        // iPhone 11 native @2x (828px dikey / maks 1280px yatay) yüksek netlik
+        let nativeWidth = min(webView.bounds.width * UIScreen.main.scale, 1280)
+        snapConfig.snapshotWidth = NSNumber(value: Double(nativeWidth))
 
         webView.takeSnapshot(with: snapConfig) { [weak self] image, _ in
             guard let self else { return }
@@ -187,6 +203,14 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
                 }
             }
         }
+    }
+
+    @objc private func appDidEnterBackground() {
+        server.stop()
+    }
+
+    @objc private func appWillEnterForeground() {
+        server.start()
     }
 
     @objc private func toggleToolbar() {
