@@ -1,0 +1,47 @@
+name: Build iOS IPA (Unsigned)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios_app
+        run: xcodegen generate
+
+      - name: Build unsigned .app for iPhone (arm64)
+        working-directory: ios_app
+        run: |
+          xcodebuild \
+            -project iPhoneUSBMirror.xcodeproj \
+            -scheme iPhoneUSBMirror \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package unsigned .ipa
+        working-directory: ios_app
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/iPhoneUSBMirror.app Payload/
+          zip -r -y iPhoneUSBMirror.ipa Payload
+
+      - name: Upload iPhoneUSBMirror.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhoneUSBMirror-ipa
+          path: ios_app/iPhoneUSBMirror.ipa

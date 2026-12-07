@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iPhone USB Ekran Görüntüleyici (Katman C)</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 12px;
+    }
+    .toolbar {
+      width: 100%;
+      max-width: 900px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    input[type="text"] {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      width: 240px;
+      font-size: 13px;
+    }
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+      font-weight: 600;
+    }
+    button:hover { filter: brightness(1.1); }
+    .stats {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      background: var(--warn);
+      margin-right: 4px;
+    }
+    .dot.ok { background: var(--ok); }
+    .stage {
+      flex: 1;
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: calc(100vh - 130px);
+      border-radius: 8px;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="group">
+      <input id="streamUrl" type="text" value="http://127.0.0.1:8080/stream" />
+      <button id="toggleBtn" class="primary">Bağlan</button>
+      <button id="fullscreenBtn">Tam Ekran</button>
+    </div>
+    <div class="stats">
+      <span><span id="statusDot" class="dot"></span><span id="statusText">Bağlı değil</span></span>
+      <span id="fpsText">0 FPS</span>
+      <span id="resText">-</span>
+      <span id="rateText">0 KB/s</span>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="screen" width="270" height="585"></canvas>
+  </div>
+
+  <script>
+    const urlInput = document.getElementById("streamUrl");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const fullscreenBtn = document.getElementById("fullscreenBtn");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const fpsText = document.getElementById("fpsText");
+    const resText = document.getElementById("resText");
+    const rateText = document.getElementById("rateText");
+    const stage = document.getElementById("stage");
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d", { alpha: false });
+
+    let abortCtrl = null;
+    let frameCount = 0;
+    let byteCount = 0;
+    let decoding = false;
+    let latestJpeg = null;
+
+    setInterval(() => {
+      fpsText.textContent = `${frameCount} FPS`;
+      rateText.textContent = `${(byteCount / 1024).toFixed(1)} KB/s`;
+      frameCount = 0;
+      byteCount = 0;
+    }, 1000);
+
+    function setStatus(connected, text) {
+      statusDot.classList.toggle("ok", connected);
+      statusText.textContent = text;
+      toggleBtn.textContent = connected ? "Durdur" : "Bağlan";
+    }
+
+    async function drawLatest() {
+      if (decoding || !latestJpeg) return;
+      decoding = true;
+      const jpegBytes = latestJpeg;
+      latestJpeg = null; // Ara kareleri biriktirmeden en güncelini al (düşük gecikme)
+      try {
+        const blob = new Blob([jpegBytes], { type: "image/jpeg" });
+        const bitmap = await createImageBitmap(blob);
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          resText.textContent = `${bitmap.width}×${bitmap.height}`;
+        }
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        frameCount++;
+      } catch (_) {
+        // Bozuk kare gelirse akışı kesmeden atla
+      } finally {
+        decoding = false;
+        if (latestJpeg) drawLatest();
+      }
+    }
+
+    function indexOfBytes(haystack, needle, fromIndex = 0) {
+      outer: for (let i = fromIndex; i <= haystack.length - needle.length; i++) {
+        for (let j = 0; j < needle.length; j++) {
+          if (haystack[i + j] !== needle[j]) continue outer;
+        }
+        return i;
+      }
+      return -1;
+    }
+
+    async function startStream() {
+      abortCtrl = new AbortController();
+      setStatus(false, "Bağlanıyor...");
+      try {
+        const res = await fetch(urlInput.value.trim(), {
+          signal: abortCtrl.signal,
+          cache: "no-store",
+        });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+        setStatus(true, "Akış aktif");
+        const reader = res.body.getReader();
+        const headerSep = new TextEncoder().encode("\r\n\r\n");
+        const decoder = new TextDecoder();
+        let buffer = new Uint8Array(0);
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          byteCount += value.length;
+
+          const merged = new Uint8Array(buffer.length + value.length);
+          merged.set(buffer);
+          merged.set(value, buffer.length);
+          buffer = merged;
+
+          while (true) {
+            const sepIdx = indexOfBytes(buffer, headerSep);
+            if (sepIdx === -1) break;
+
+            const headerStr = decoder.decode(buffer.slice(0, sepIdx));
+            const match = /Content-Length:\s*(\d+)/i.exec(headerStr);
+            if (!match) {
+              buffer = buffer.slice(sepIdx + 4);
+              continue;
+            }
+
+            const frameLen = parseInt(match[1], 10);
+            const frameStart = sepIdx + 4;
+            const frameEnd = frameStart + frameLen;
+            if (buffer.length < frameEnd) break;
+
+            latestJpeg = buffer.slice(frameStart, frameEnd);
+            drawLatest();
+
+            // Sonraki \r\n ayırıcısını da temizle
+            let nextStart = frameEnd;
+            if (buffer[nextStart] === 13 && buffer[nextStart + 1] === 10) nextStart += 2;
+            buffer = buffer.slice(nextStart);
+          }
+        }
+        setStatus(false, "Akış sonlandı");
+      } catch (err) {
+        if (err.name === "AbortError") {
+          setStatus(false, "Durduruldu");
+        } else {
+          setStatus(false, `Hata: ${err.message}`);
+        }
+      } finally {
+        abortCtrl = null;
+      }
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      if (abortCtrl) {
+        abortCtrl.abort();
+      } else {
+        startStream();
+      }
+    });
+
+    fullscreenBtn.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        stage.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen();
+      }
+    });
+
+    // Sayfa açıldığında otomatik bağlanmayı dene
+    startStream();
+  </script>
+</body>
+</html>
