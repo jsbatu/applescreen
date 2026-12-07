@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationDelegate {
+final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationDelegate, WKUIDelegate {
     private let server = LocalMJPEGServer(port: 8080)
     private let encodeQueue = DispatchQueue(label: "com.local.usbmirror.jpeg", qos: .userInteractive)
 
@@ -92,6 +92,7 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -315,5 +316,47 @@ final class ViewController: UIViewController, UITextFieldDelegate, WKNavigationD
         if let urlStr = webView.url?.absoluteString, urlStr != "about:blank" {
             urlField.text = urlStr
         }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+
+        let scheme = url.scheme?.lowercased() ?? ""
+        let allowedSchemes = ["http", "https", "about", "data", "blob"]
+        guard allowedSchemes.contains(scheme) else {
+            // youtube:// gibi harici uygulamalara yönlendiren şemaları engelle
+            decisionHandler(.cancel)
+            return
+        }
+
+        // Universal Link'lerin (ör. YouTube uygulamasının) açılmasını önlemek için
+        // link tıklamalarını programatik olarak aynı WebView içinde yükle
+        if navigationAction.navigationType == .linkActivated,
+           navigationAction.targetFrame?.isMainFrame != false {
+            decisionHandler(.cancel)
+            webView.load(navigationAction.request)
+            return
+        }
+
+        decisionHandler(.allow)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if navigationAction.targetFrame == nil {
+            webView.load(navigationAction.request)
+        }
+        return nil
     }
 }
