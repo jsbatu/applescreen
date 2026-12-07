@@ -5,6 +5,8 @@ iPhone 11'deki yerel bir porta düşük gecikmeli kablolu bağlantı kurar.
 """
 
 import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 import plistlib
 import socket
 import struct
@@ -15,6 +17,7 @@ USBMUXD_HOST = "127.0.0.1"
 USBMUXD_PORT = 27015
 USBMUXD_VERSION_PLIST = 1
 USBMUXD_MSG_PLIST = 8
+VIEWER_HTML = Path(__file__).resolve().parent.parent / "pc_viewer" / "index.html"
 
 
 def _send_plist(sock: socket.socket, payload: dict, tag: int = 1) -> None:
@@ -103,12 +106,47 @@ def _pipe(src: socket.socket, dst: socket.socket) -> None:
             pass
 
 
-def start_tunnel(local_port: int, device_port: int) -> None:
+def _start_viewer_http(viewer_port: int) -> None:
+    if not VIEWER_HTML.exists():
+        return
+
+    class ViewerHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = VIEWER_HTML.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args) -> None:
+            return
+
+    try:
+        httpd = ThreadingHTTPServer(("127.0.0.1", viewer_port), ViewerHandler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        print(f"[Katman C] Görüntüleyici adresi: http://127.0.0.1:{viewer_port}/")
+    except OSError as exc:
+        print(f"[Uyarı] Görüntüleyici HTTP portu ({viewer_port}) açılamadı: {exc}")
+
+
+def start_tunnel(local_port: int, device_port: int, viewer_port: int = 8000) -> None:
     """PC'deki local_port'u USB üzerinden iPhone'daki device_port'a yönlendirir."""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("127.0.0.1", local_port))
+    if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    try:
+        server.bind(("127.0.0.1", local_port))
+    except OSError as exc:
+        print(f"[Hata] PC portu 127.0.0.1:{local_port} zaten kullanımda ({exc}).")
+        print("-> Önceki açık python/mock_iphone_stream penceresini kapatıp tekrar deneyin.")
+        sys.exit(1)
+
     server.listen(16)
+    _start_viewer_http(viewer_port)
     print(f"[Katman A] Tünel hazır: PC 127.0.0.1:{local_port} <-> iPhone USB:{device_port}")
     print("Durdurmak için Ctrl+C basın.")
 
@@ -124,6 +162,7 @@ def start_tunnel(local_port: int, device_port: int) -> None:
             device = devices[0]
             try:
                 usb_sock = _connect_to_device(device["DeviceID"], device_port)
+                print(f"[Bağlandı] iPhone USB:{device_port} akışı başladı.")
             except Exception as exc:
                 print(f"[Hata] iPhone portuna bağlanılamadı: {exc}")
                 client_sock.close()
